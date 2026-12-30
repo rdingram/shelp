@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # Forgejo also reads this folder.
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: scripts/release.sh "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '
+            /^## / { found = $0 == heading; next }
+            found' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "CHANGELOG.md has no entry for $GITHUB_REF_NAME"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag --title "shelp ${GITHUB_REF_NAME#v}" --notes-file notes.md
